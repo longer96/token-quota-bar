@@ -62,9 +62,6 @@ pub fn install_macos_edit_menu() {
     app.setMainMenu(Some(&main_menu));
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn install_macos_edit_menu() {}
-
 #[cfg(target_os = "macos")]
 fn platform_prompt_input(
     title: &str,
