@@ -1,5 +1,5 @@
 use crate::store::{
-    AppCache, AppConfig, QuotaSnapshot, QuotaSource, DEFAULT_QUOTA_PER_UNIT,
+    effective_refresh_secs, KeyCache, QuotaSnapshot, QuotaSource, DEFAULT_QUOTA_PER_UNIT,
     DEFAULT_USD_EXCHANGE_RATE,
 };
 use chrono::Utc;
@@ -14,7 +14,7 @@ const DEFAULT_RETRY_AFTER_SECS: i64 = 600;
 
 #[derive(Debug)]
 pub enum FetchOutcome {
-    Updated(QuotaSnapshot),
+    Updated,
     RateLimited(String),
     Error(String),
 }
@@ -82,9 +82,10 @@ pub fn build_client() -> Result<Client, String> {
 }
 
 pub fn fetch_quota(
-    cfg: &AppConfig,
+    base_url: &str,
     api_key: &str,
-    cache: &mut AppCache,
+    refresh_interval_secs: u64,
+    cache: &mut KeyCache,
     is_manual: bool,
 ) -> FetchOutcome {
     let now = Utc::now().timestamp();
@@ -112,7 +113,7 @@ pub fn fetch_quota(
         Err(e) => return FetchOutcome::Error(e),
     };
 
-    let base = cfg.base_url.trim_end_matches('/');
+    let base = base_url.trim_end_matches('/');
     refresh_status_if_needed(&client, base, cache, now);
 
     let usage_url = format!("{base}/api/usage/token/");
@@ -161,7 +162,7 @@ pub fn fetch_quota(
 
     if !usage.unlimited_quota.unwrap_or(false) {
         cache.rate_limited_until = 0;
-        cache.next_auto_refresh_at = now + cfg.effective_refresh_secs(false);
+        cache.next_auto_refresh_at = now + effective_refresh_secs(refresh_interval_secs, false);
         let snapshot = QuotaSnapshot {
             plan_title: None,
             subscription_id: None,
@@ -176,8 +177,8 @@ pub fn fetch_quota(
             fetched_at: now,
             source: QuotaSource::TokenUsage,
         };
-        cache.snapshot = Some(snapshot.clone());
-        return FetchOutcome::Updated(snapshot);
+        cache.snapshot = Some(snapshot);
+        return FetchOutcome::Updated;
     }
 
     // 无限额度 Key：优先从 /api/log/token 最新日志中提取订阅套餐额度快照
@@ -213,12 +214,12 @@ pub fn fetch_quota(
     };
 
     cache.rate_limited_until = 0;
-    cache.next_auto_refresh_at = now + cfg.effective_refresh_secs(true);
+    cache.next_auto_refresh_at = now + effective_refresh_secs(refresh_interval_secs, true);
 
     match parse_latest_subscription_from_logs(&log_body, qpu, multiplier, now, usage.name.clone()) {
         Ok(Some(snapshot)) => {
-            cache.snapshot = Some(snapshot.clone());
-            FetchOutcome::Updated(snapshot)
+            cache.snapshot = Some(snapshot);
+            FetchOutcome::Updated
         }
         Ok(None) => {
             let snapshot = QuotaSnapshot {
@@ -235,8 +236,8 @@ pub fn fetch_quota(
                 fetched_at: now,
                 source: QuotaSource::TokenUsage,
             };
-            cache.snapshot = Some(snapshot.clone());
-            FetchOutcome::Updated(snapshot)
+            cache.snapshot = Some(snapshot);
+            FetchOutcome::Updated
         }
         Err(e) => FetchOutcome::Error(e),
     }
@@ -252,7 +253,7 @@ pub fn currency_multiplier(currency_symbol: &str, usd_exchange_rate: f64) -> f64
     }
 }
 
-fn refresh_status_if_needed(client: &Client, base: &str, cache: &mut AppCache, now: i64) {
+fn refresh_status_if_needed(client: &Client, base: &str, cache: &mut KeyCache, now: i64) {
     if cache.status_fetched_at > 0 && (now - cache.status_fetched_at) < STATUS_CACHE_TTL_SECS {
         return;
     }

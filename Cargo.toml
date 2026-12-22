@@ -1,6 +1,6 @@
 [package]
 name = "token-quota-bar"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Cross-platform (macOS & Windows) system tray tool to check New API token/subscription quota."
 
@@ -16,7 +16,7 @@ tray-icon = "0.19"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBox", "NSButton", "NSCell", "NSColor", "NSControl", "NSFont", "NSFontDescriptor", "NSImage", "NSImageView", "NSMenu", "NSMenuItem", "NSParagraphStyle", "NSResponder", "NSStatusBarButton", "NSText", "NSTextField", "NSView", "NSWindow"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSBox", "NSButton", "NSCell", "NSColor", "NSControl", "NSFont", "NSFontDescriptor", "NSImage", "NSImageView", "NSMenu", "NSMenuItem", "NSParagraphStyle", "NSResponder", "NSStatusBarButton", "NSText", "NSTextField", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSGeometry", "NSString", "NSThread"] }
 png = "0.17"
 

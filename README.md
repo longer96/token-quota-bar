@@ -9,6 +9,12 @@
 - **自动兼容两类 Key**：
   - **固定额度 Key**：调用 `/api/usage/token/`，实时轻量查询
   - **无限额度 Key**：自动解析 `/api/log/token` 最新日志中的套餐额度快照，支持识别 `HTTP 429` 与 `Retry-After` 限流退避
+- **预置服务地址**：默认已预置 `https://token.xjjj.co`（可在菜单「默认服务地址...」中修改，也可为单个 Key 单独指定服务地址）
+- **多账号同屏进度卡片**：点开菜单**同时展示所有已添加账号/Key 的进度卡片**（macOS 原生深色卡片含 40pt 圆环 + 水平进度条；Windows 原生菜单内联展示所有账号进度）
+  - 每张卡片左侧提供 **勾选按钮**，点击即可切换顶部状态栏显示哪一个账号的额度
+  - 每张卡片右侧提供 **独立刷新按钮 (`↻`)**，点击仅刷新该 Key；下方提供 **「立即刷新全部」** 按钮一键错峰刷新所有 Key
+  - 点击「添加 API Key...」即可直接添加（自动去重、macOS 原生 `NSAlert` 弹窗毫秒级瞬开、支持 `Cmd+V` 与明文核对）
+  - 「管理 Key (N)」子菜单支持修改备注名、修改 API Key、修改服务地址、打开钱包页面、删除（含确认弹窗）
 - **极简可靠**：隐藏 Dock 图标 / 隐藏 Windows 控制台黑框、单实例锁防重复启动、本地缓存上次结果、支持命令行 `--once` 模式
 
 ## 下载安装
@@ -23,12 +29,12 @@
    xattr -cr /Applications/TokenQuotaBar.app
    open /Applications/TokenQuotaBar.app
    ```
-3. 点击菜单栏圆环图标 → **「设置 API Key...」**（首次会自动引导填写服务地址，例如 `https://api.example.com`）。
+3. 点击菜单栏圆环图标 → **「添加 API Key...」**（已预置默认服务地址 `https://token.xjjj.co`，填入 Key 即可直接查询；如需切换其他站点，可点「默认服务地址...」修改）。
 
 ### Windows（x64）
 
 1. 下载并解压 `token-quota-bar-windows-x64.zip`，双击运行 `token-quota-bar.exe`。
-2. 右键系统托盘圆环图标 → **「设置 API Key...」** 与 **「设置服务地址...」**。
+2. 右键系统托盘圆环图标 → **「添加 API Key...」**，或通过 **「切换 / 管理 Key」** 查看和管理多个 Key。
 3. 如需开机自启，可将 `token-quota-bar.exe` 的快捷方式放入 `shell:startup`。
 
 ## 配置与缓存位置
@@ -61,6 +67,8 @@ powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
 
 ```bash
 token-quota-bar --once
+# 刷新并查看所有已添加的 Key：
+token-quota-bar --once --all
 # 忽略软冷却立即刷新（仍遵守服务端 429 限流）：
 token-quota-bar --once --force
 ```

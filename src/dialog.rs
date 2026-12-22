@@ -1,42 +1,150 @@
-/// 使用系统原生弹窗获取明文文本输入（零额外 GUI 依赖，兼容 macOS / Windows）。
+/// 使用系统原生弹窗获取明文文本输入（macOS 使用进程内 NSAlert 瞬时弹出，Windows 使用无黑框 WinForms）。
+/// 返回 `None` 表示取消或输入为空，`Some(text)` 表示非空输入。
 pub fn prompt_input(title: &str, message: &str, default_value: &str) -> Option<String> {
+    platform_prompt_input(title, message, default_value).flatten()
+}
+
+/// 允许提交空字符串以清除可选字段（如备注名或独立服务地址）。
+/// 返回 `None` 表示用户取消，`Some(None)` 表示清空，`Some(Some(val))` 表示新值。
+pub fn prompt_input_allow_empty(
+    title: &str,
+    message: &str,
+    default_value: &str,
+) -> Option<Option<String>> {
     platform_prompt_input(title, message, default_value)
 }
 
+/// 弹出原生确认框，默认选中“取消”，防止误删 Key。
+pub fn confirm(title: &str, message: &str) -> bool {
+    platform_confirm(title, message)
+}
+
+/// macOS 菜单栏应用（Accessory 模式）默认无主菜单，补齐最小 Edit 菜单以确保输入框支持 Cmd+C/V/X/A。
 #[cfg(target_os = "macos")]
-fn platform_prompt_input(title: &str, message: &str, default_value: &str) -> Option<String> {
-    use std::process::Command;
+pub fn install_macos_edit_menu() {
+    use objc2::sel;
+    use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
+    use objc2_foundation::{MainThreadMarker, NSString};
 
-    let esc = |s: &str| {
-        s.replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace(['\r', '\n'], " ")
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
     };
-    let script = format!(
-        "activate\ndisplay dialog \"{}\" with title \"{}\" default answer \"{}\" buttons {{\"取消\", \"确定\"}} default button \"确定\"\nreturn text returned of result",
-        esc(message),
-        esc(title),
-        esc(default_value)
-    );
+    let app = NSApplication::sharedApplication(mtm);
+    if app.mainMenu().is_some() {
+        return;
+    }
 
-    let output = Command::new("osascript")
-        .arg("-e")
-        .arg(script)
-        .output()
-        .ok()?;
-    if !output.status.success() {
+    let main_menu = NSMenu::initWithTitle(mtm.alloc::<NSMenu>(), &NSString::from_str(""));
+    let edit_holder = NSMenuItem::new(mtm);
+    let edit_menu = NSMenu::initWithTitle(mtm.alloc::<NSMenu>(), &NSString::from_str("Edit"));
+
+    let entries = [
+        ("撤销", sel!(undo:), "z"),
+        ("剪切", sel!(cut:), "x"),
+        ("拷贝", sel!(copy:), "c"),
+        ("粘贴", sel!(paste:), "v"),
+        ("全选", sel!(selectAll:), "a"),
+    ];
+    for (title, action, key) in entries {
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                mtm.alloc::<NSMenuItem>(),
+                &NSString::from_str(title),
+                Some(action),
+                &NSString::from_str(key),
+            )
+        };
+        edit_menu.addItem(&item);
+    }
+
+    main_menu.setSubmenu_forItem(Some(&edit_menu), &edit_holder);
+    main_menu.addItem(&edit_holder);
+    app.setMainMenu(Some(&main_menu));
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn install_macos_edit_menu() {}
+
+#[cfg(target_os = "macos")]
+fn platform_prompt_input(
+    title: &str,
+    message: &str,
+    default_value: &str,
+) -> Option<Option<String>> {
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication, NSTextField};
+    use objc2_foundation::{MainThreadMarker, NSPoint, NSRect, NSSize, NSString};
+
+    let mtm = MainThreadMarker::new()?;
+    let app = NSApplication::sharedApplication(mtm);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.addButtonWithTitle(&NSString::from_str("确定"));
+    alert.addButtonWithTitle(&NSString::from_str("取消"));
+
+    let field = NSTextField::textFieldWithString(&NSString::from_str(default_value), mtm);
+    field.setFrame(NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(340.0, 24.0),
+    ));
+    field.setEditable(true);
+    field.setSelectable(true);
+    field.setBezeled(true);
+    alert.setAccessoryView(Some(&field));
+
+    alert.layout();
+    let window = alert.window();
+    window.setInitialFirstResponder(Some(&field));
+    let _ = window.makeFirstResponder(Some(&field));
+    unsafe {
+        field.selectText(None);
+    }
+
+    if alert.runModal() != NSAlertFirstButtonReturn {
         return None;
     }
-    let val = String::from_utf8_lossy(&output.stdout).trim().to_string();
+
+    let val = field.stringValue().to_string().trim().to_string();
     if val.is_empty() {
-        None
+        Some(None)
     } else {
-        Some(val)
+        Some(Some(val))
     }
 }
 
+#[cfg(target_os = "macos")]
+fn platform_confirm(title: &str, message: &str) -> bool {
+    use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSApplication};
+    use objc2_foundation::{MainThreadMarker, NSString};
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(message));
+    // 默认高亮“取消”防止误删（Esc 取消，需显式点击“确定”）
+    let cancel_btn = alert.addButtonWithTitle(&NSString::from_str("取消"));
+    let ok_btn = alert.addButtonWithTitle(&NSString::from_str("删除"));
+    cancel_btn.setKeyEquivalent(&NSString::from_str("\r"));
+    ok_btn.setKeyEquivalent(&NSString::from_str(""));
+
+    alert.runModal() != NSAlertFirstButtonReturn
+}
+
 #[cfg(target_os = "windows")]
-fn platform_prompt_input(title: &str, message: &str, default_value: &str) -> Option<String> {
+fn platform_prompt_input(
+    title: &str,
+    message: &str,
+    default_value: &str,
+) -> Option<Option<String>> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
@@ -95,7 +203,13 @@ if ($form.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
     let encoded = encode_powershell_utf16le_base64(&ps);
     let output = Command::new("powershell")
         .creation_flags(CREATE_NO_WINDOW)
-        .args(["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", &encoded])
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-EncodedCommand",
+            &encoded,
+        ])
         .output()
         .ok()?;
     if !output.status.success() {
@@ -103,10 +217,41 @@ if ($form.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
     }
     let val = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if val.is_empty() {
-        None
+        Some(None)
     } else {
-        Some(val)
+        Some(Some(val))
     }
+}
+
+#[cfg(target_os = "windows")]
+fn platform_confirm(title: &str, message: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let esc = |s: &str| s.replace('\'', "''").replace(['\r', '\n'], " ");
+    let ps = format!(
+        r#"
+Add-Type -AssemblyName System.Windows.Forms
+$res = [System.Windows.Forms.MessageBox]::Show('{message}', '{title}', [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning, [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
+if ($res -eq [System.Windows.Forms.DialogResult]::Yes) {{ exit 0 }} else {{ exit 1 }}
+"#,
+        title = esc(title),
+        message = esc(message)
+    );
+    let encoded = encode_powershell_utf16le_base64(&ps);
+    Command::new("powershell")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-EncodedCommand",
+            &encoded,
+        ])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -144,8 +289,17 @@ fn base64_encode(input: &[u8]) -> String {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-fn platform_prompt_input(_title: &str, _message: &str, _default_value: &str) -> Option<String> {
+fn platform_prompt_input(
+    _title: &str,
+    _message: &str,
+    _default_value: &str,
+) -> Option<Option<String>> {
     None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn platform_confirm(_title: &str, _message: &str) -> bool {
+    false
 }
 
 #[cfg(test)]
