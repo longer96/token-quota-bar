@@ -18,8 +18,10 @@ use std::time::Duration;
 use store::{
     acquire_single_instance_lock, generate_key_id, load_cache, load_config, mask_api_key,
     normalize_base_url, sanitize_api_key, save_cache, save_config, AppCache, AppConfig, KeyCache,
-    KeyEntry, QuotaSnapshot, QuotaSource, DEFAULT_BASE_URL,
+    KeyEntry, QuotaSnapshot, DEFAULT_BASE_URL,
 };
+#[cfg(any(target_os = "macos", test))]
+use store::QuotaSource;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 #[cfg(not(target_os = "macos"))]
@@ -106,13 +108,19 @@ impl SharedState {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+enum InlineKeyItem {
+    Check(CheckMenuItem),
+    Label(MenuItem),
+}
+
 struct MenuHandles {
     #[cfg(target_os = "macos")]
     card_list: Option<menu_card::MacMenuCardList>,
     #[cfg(not(target_os = "macos"))]
     menu: Menu,
     #[cfg(not(target_os = "macos"))]
-    inline_key_items: Vec<tray_icon::menu::MenuItemKind>,
+    inline_key_items: Vec<InlineKeyItem>,
     #[cfg(not(target_os = "macos"))]
     last_inline_sig: String,
     refresh_all_item: MenuItem,
@@ -1168,7 +1176,7 @@ fn build_card_data_list(state: &SharedState, now: i64) -> Vec<menu_card::KeyCard
 #[cfg(not(target_os = "macos"))]
 fn rebuild_inline_items_windows(
     menu: &Menu,
-    inline_items: &mut Vec<tray_icon::menu::MenuItemKind>,
+    inline_items: &mut Vec<InlineKeyItem>,
     last_sig: &mut String,
     state: &SharedState,
     now: i64,
@@ -1223,7 +1231,14 @@ fn rebuild_inline_items_windows(
     *last_sig = sig;
 
     for item in inline_items.drain(..) {
-        let _ = menu.remove(item.as_ref());
+        match item {
+            InlineKeyItem::Check(c) => {
+                let _ = menu.remove(&c);
+            }
+            InlineKeyItem::Label(l) => {
+                let _ = menu.remove(&l);
+            }
+        }
     }
 
     let mut pos = 0usize;
@@ -1234,7 +1249,7 @@ fn rebuild_inline_items_windows(
             None,
         );
         let _ = menu.insert(&empty, pos);
-        inline_items.push(tray_icon::menu::MenuItemKind::MenuItem(empty));
+        inline_items.push(InlineKeyItem::Label(empty));
         return;
     }
 
@@ -1247,12 +1262,12 @@ fn rebuild_inline_items_windows(
             None,
         );
         let _ = menu.insert(&check, pos);
-        inline_items.push(tray_icon::menu::MenuItemKind::Check(check));
+        inline_items.push(InlineKeyItem::Check(check));
         pos += 1;
 
         let sub = MenuItem::new(bar_line, false, None);
         let _ = menu.insert(&sub, pos);
-        inline_items.push(tray_icon::menu::MenuItemKind::MenuItem(sub));
+        inline_items.push(InlineKeyItem::Label(sub));
         pos += 1;
     }
 }
@@ -1484,6 +1499,7 @@ fn format_ts(ts: i64) -> String {
         .unwrap_or_else(|| ts.to_string())
 }
 
+#[cfg(target_os = "macos")]
 fn format_ts_hm(ts: i64) -> String {
     Utc.timestamp_opt(ts, 0)
         .single()
@@ -1491,6 +1507,7 @@ fn format_ts_hm(ts: i64) -> String {
         .unwrap_or_else(|| ts.to_string())
 }
 
+#[cfg(target_os = "macos")]
 fn format_ts_mdhm(ts: i64) -> String {
     Utc.timestamp_opt(ts, 0)
         .single()
