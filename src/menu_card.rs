@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 use crate::icon::RingState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +8,7 @@ pub enum StatusTone {
     Error,
 }
 
+#[cfg(target_os = "macos")]
 pub struct CardData<'a> {
     pub title: &'a str,
     pub subtitle: &'a str,
