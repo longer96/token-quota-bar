@@ -24,7 +24,7 @@
 ### macOS（Apple Silicon & Intel 通用）
 
 1. 下载并解压 `TokenQuotaBar-macos-universal.zip`，将 `TokenQuotaBar.app` 拖入「应用程序」。
-2. 首次打开若系统提示未签名应用，可在终端执行一次解除隔离属性后双击打开：
+2. 应用已内置图标与 Ad-hoc 签名（无 Apple 公证）；若首次从网络下载打开时被 Gatekeeper 拦截，可在「系统设置 → 隐私与安全性」点击 **「仍要打开」**，或在终端执行一次解除隔离属性后启动：
    ```bash
    xattr -cr /Applications/TokenQuotaBar.app
    open /Applications/TokenQuotaBar.app
